@@ -53,6 +53,7 @@ public:
     // 如果只允许对特定用户进行认证，则创建对象时需要指定用户名
     Session(uint32_t sessionID,
             const QString &serviceName,
+            uint32_t creatorUID,
             const QString &userName,
             KADAuthApplication authApp,
             QObject *parent = nullptr);
@@ -60,6 +61,7 @@ public:
 
     uint32_t getSessionID() { return this->m_sessionID; };
     QString getServiceName() { return this->m_serviceName; };
+    uint32_t getCreatorUID() const { return this->m_creatorUID; };
     QDBusObjectPath getObjectPath() { return this->m_objectPath; };
 
     int getAuthType() const;
@@ -119,10 +121,14 @@ private:
 
     bool matchUser(int32_t authType, const QString &dataID);
 
+    // 校验当前 D-Bus 调用方是否为会话创建者；内部调用返回 true
+    bool checkSessionOwner() const;
+
 private:
     SessionAdaptor *m_dbusAdaptor;
     uint32_t m_sessionID;
     QString m_serviceName;
+    uint32_t m_creatorUID;
     QString m_userName;
     bool m_loginUserSwitchable;
     QDBusObjectPath m_objectPath;
