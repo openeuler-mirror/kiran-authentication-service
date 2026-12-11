@@ -118,6 +118,10 @@ private:
     QString calcAction(const QString &originAction);
     // 生成一个唯一的会话ID
     int32_t generateSessionID();
+    // 不经过 D-Bus 调用方校验的会话销毁，供 onNameLost 等内部路径使用
+    void destroySessionInternal(uint sessionID);
+    // 会话数量配额
+    bool checkSessionQuota(uint32_t uid);
     void onSetDefaultDeviceID(const QDBusMessage &message, int authType, const QString &deviceID);
     void onSetDriverEnabled(const QDBusMessage &message, const QString &driverName, bool enabled);
     void onSetAuthTypeEnabled(const QDBusMessage &message, int authType, bool enabled);
