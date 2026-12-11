@@ -37,6 +37,7 @@ namespace Kiran
 {
 Session::Session(uint32_t sessionID,
                  const QString &serviceName,
+                 uint32_t creatorUID,
                  const QString &pamServiceName,
                  const QString &userName,
                  KADAuthApplication authApp,
@@ -44,6 +45,7 @@ Session::Session(uint32_t sessionID,
     : QObject(parent),
       m_sessionID(sessionID),
       m_serviceName(serviceName),
+      m_creatorUID(creatorUID),
       m_pamServiceName(pamServiceName),
       m_userName(userName),
       m_loginUserSwitchable(false),
@@ -112,6 +114,22 @@ QString Session::getUsername() const
     return m_userName;
 }
 
+bool Session::checkSessionOwner() const
+{
+    // 内部路径（设备调度、onNameLost 清理等）没有 D-Bus 上下文，不做调用方校验
+    if (!this->calledFromDBus() ||
+        this->message().service() == this->m_serviceName)
+    {
+        return true;
+    }
+
+    KLOG_WARNING() << m_sessionID << "denied: caller" << this->message().service()
+                   << "is not the session owner" << this->m_serviceName;
+    this->sendErrorReply(QDBusError::AccessDenied,
+                         QStringLiteral("Authentication session is not owned by the caller."));
+    return false;
+}
+
 bool Session::isGraphicalPamService() const
 {
     return this->m_pamServiceName == QLatin1String("lightdm") ||
@@ -120,6 +138,11 @@ bool Session::isGraphicalPamService() const
 
 void Session::ResponsePrompt(const QString &text)
 {
+    if (!checkSessionOwner())
+    {
+        return;
+    }
+
     RETURN_IF_FALSE(m_waitForResponseFunc);
     m_waitForResponseFunc(text);
 
@@ -238,6 +261,11 @@ bool Session::retryAuthCodeInputAfterFailure()
 
 void Session::SetAuthType(int authType)
 {
+    if (!checkSessionOwner())
+    {
+        return;
+    }
+
     if (this->m_authMode == KADAuthMode::KAD_AUTH_MODE_AND)
     {
         KLOG_WARNING() << m_sessionID << "can't change authentication type in this authentication mode" << m_authMode;
@@ -254,6 +282,11 @@ void Session::SetAuthType(int authType)
 
 void Session::StartAuth()
 {
+    if (!checkSessionOwner())
+    {
+        return;
+    }
+
     if (this->m_verifyInfo.m_requestID != -1)
     {
         KLOG_WARNING() << m_sessionID << "StartAuth rejected: device request still active"
@@ -284,6 +317,11 @@ void Session::StartAuth()
 
 void Session::StopAuth()
 {
+    if (!checkSessionOwner())
+    {
+        return;
+    }
+
     KLOG_INFO() << m_sessionID << "StopAuth"
                 << "requestID=" << this->m_verifyInfo.m_requestID
                 << "authType=" << this->m_authType
@@ -310,11 +348,21 @@ void Session::StopAuth()
 
 bool Session::GetLoginUserSwitchable()
 {
+    if (!checkSessionOwner())
+    {
+        return false;
+    }
+
     return m_loginUserSwitchable;
 }
 
 void Session::SetLoginUserSwitchable(bool switchable)
 {
+    if (!checkSessionOwner())
+    {
+        return;
+    }
+
     if (this->m_authMode == KADAuthMode::KAD_AUTH_MODE_AND)
     {
         KLOG_WARNING() << m_sessionID << "can't set login-user-switchable in this authentication mode" << m_authMode;

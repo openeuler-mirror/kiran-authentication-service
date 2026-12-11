@@ -47,6 +47,9 @@ namespace Kiran
 {
 // 会话ID的最大值
 #define MAX_SESSION_ID 10000
+// 会话数量上限，避免单个用户创建大量会话耗尽服务资源
+#define MAX_SESSIONS_TOTAL 1024
+#define MAX_SESSIONS_PER_UID 64
 AuthManager::AuthManager(UserManager *userManager, AuthConfig *authConfig)
     : m_authConfig(authConfig),
       m_userManager(userManager)
@@ -75,6 +78,34 @@ int AuthManager::getMaxFailures()
 
 QDBusObjectPath AuthManager::CreateSession(const QString &username, int timeout, int authApp, const QString &pamService)
 {
+    auto service = this->message().service();
+    auto callerUID = DBusDaemonProxy::getDefault()->getConnectionUnixUser(this->message());
+    if (callerUID < 0)
+    {
+        KLOG_WARNING() << "create session failed: can't get caller uid for" << service;
+        DBUS_ERROR_REPLY_WITH_RET(QDBusObjectPath(),
+                                  QDBusError::AccessDenied,
+                                  KADErrorCode::ERROR_FAILED);
+    }
+    auto uid = static_cast<uint32_t>(callerUID);
+
+    // 用户名为空表示不预先指定认证目标用户（由认证结果决定），此时跳过存在性校验
+    if (!username.isEmpty() && getpwnam(username.toStdString().c_str()) == nullptr)
+    {
+        KLOG_WARNING() << "create session failed: user not found" << username;
+        DBUS_ERROR_REPLY_WITH_RET(QDBusObjectPath(),
+                                  QDBusError::InvalidArgs,
+                                  KADErrorCode::ERROR_INVALID_ARGUMENT);
+    }
+
+    if (!this->checkSessionQuota(uid))
+    {
+        KLOG_WARNING() << "create session failed: session quota exceeded for uid" << uid;
+        DBUS_ERROR_REPLY_WITH_RET(QDBusObjectPath(),
+                                  QDBusError::LimitsExceeded,
+                                  KADErrorCode::ERROR_SESSION_EXCEED_MAX_SESSION_NUM);
+    }
+
     auto sessionID = this->generateSessionID();
     if (sessionID < 0)
     {
@@ -84,10 +115,11 @@ QDBusObjectPath AuthManager::CreateSession(const QString &username, int timeout,
                                   KADErrorCode::ERROR_SESSION_EXCEED_MAX_SESSION_NUM);
     }
 
-    this->m_serviceWatcher->addWatchedService(this->message().service());
+    this->m_serviceWatcher->addWatchedService(service);
 
     auto session = new Session(sessionID,
-                               this->message().service(),
+                               service,
+                               uid,
                                pamService,
                                username,
                                (KADAuthApplication)authApp,
@@ -98,7 +130,7 @@ QDBusObjectPath AuthManager::CreateSession(const QString &username, int timeout,
                         .arg(username)
                         .arg(timeout)
                         .arg(authApp)
-                        .arg(this->message().service())
+                        .arg(service)
                         .arg(sessionID);
 
     return QDBusObjectPath(session->getObjectPath());
@@ -112,10 +144,46 @@ void AuthManager::DestroySession(uint sessionID)
         KLOG_WARNING() << "destory session error,can't find session" << sessionID;
         return;
     }
+
+    // 只有会话创建者可以销毁会话，避免其他用户跨会话调用造成拒绝服务
+    if (session->getServiceName() != this->message().service())
+    {
+        KLOG_WARNING() << "destroy session" << sessionID << "denied for caller"
+                       << this->message().service() << "owner is"
+                       << session->getServiceName();
+        DBUS_ERROR_REPLY_AND_RET(QDBusError::AccessDenied, KADErrorCode::ERROR_FAILED);
+    }
+
+    destroySessionInternal(sessionID);
+}
+
+void AuthManager::destroySessionInternal(uint sessionID)
+{
+    auto session = this->m_sessions.value(sessionID, nullptr);
+    RETURN_IF_TRUE(!session);
+
     KLOG_DEBUG() << sessionID << "destory session";
     this->m_sessions.remove(sessionID);
     session->StopAuth();
     delete session;
+}
+
+bool AuthManager::checkSessionQuota(uint32_t uid)
+{
+    if (this->m_sessions.size() >= MAX_SESSIONS_TOTAL)
+    {
+        return false;
+    }
+
+    uint32_t count = 0;
+    for (auto session : this->m_sessions)
+    {
+        if (session->getCreatorUID() == uid)
+        {
+            ++count;
+        }
+    }
+    return count < MAX_SESSIONS_PER_UID;
 }
 
 QString AuthManager::GetDriversForType(int authType)
@@ -306,7 +374,7 @@ void AuthManager::onNameLost(const QString &serviceName)
     for (auto session : deletedSessions)
     {
         KLOG_DEBUG() << QString("caller name %1 lost,destory session %2").arg(serviceName).arg(session->getID());
-        this->DestroySession(session->getSessionID());
+        this->destroySessionInternal(session->getSessionID());
     }
 }
 
