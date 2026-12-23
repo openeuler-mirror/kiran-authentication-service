@@ -264,6 +264,8 @@ int AuthManager::QueryAuthApp(const QString &pamServiceName)
 {
     static QMap<QString, int> pamAuthAppMap = {
         {"lightdm", KAD_AUTH_APPLICATION_LOGIN},
+        {"sshd", KAD_AUTH_APPLICATION_LOGIN},
+        {"login", KAD_AUTH_APPLICATION_LOGIN},
         {"kiran-screensaver", KAD_AUTH_APPLICATION_UNLOCK},
         {"polkit-1", KAD_AUTH_APPLICATION_EMPOWERMENT},
 

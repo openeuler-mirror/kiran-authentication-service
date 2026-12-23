@@ -23,8 +23,8 @@
     </message>
     <message>
         <location filename="../src/daemon/session.cpp" line="280"/>
-        <source>please input ukey code.</source>
-        <translation>请输入PIN码。</translation>
+        <source>please input ukey code:</source>
+        <translation>请输入PIN码:</translation>
     </message>
     <message>
         <location filename="../src/daemon/session.cpp" line="313"/>

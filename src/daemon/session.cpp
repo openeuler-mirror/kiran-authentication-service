@@ -326,7 +326,7 @@ void Session::startUkeyAuth()
 
     KLOG_DEBUG() << "auth prompt: input ukey code";
     Q_EMIT this->AuthMessage(tr("Insert the UKey and enter the PIN code"), KADMessageType::KAD_MESSAGE_TYPE_INFO);
-    Q_EMIT this->AuthPrompt(tr("please input ukey code."), KADPromptType::KAD_PROMPT_TYPE_SECRET);
+    Q_EMIT this->AuthPrompt(tr("please input ukey code:"), KADPromptType::KAD_PROMPT_TYPE_SECRET);
 }
 
 void Session::startPasswdAuth()
