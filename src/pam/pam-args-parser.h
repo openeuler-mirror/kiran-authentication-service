@@ -22,9 +22,14 @@ namespace Kiran
 #define KAP_ARG_ACTION_DO_AUTH "doauth"
 // 表示认证已经通过，这里会清理失败次数
 #define KAP_ARG_ACTION_AUTH_SUCC "authsucc"
+// 通过PAM参数显式允许接入的服务，格式：allow_services=sshd,login
+#define KAP_ARG_ALLOW_SERVICES_PREFIX "allow_services="
+
 struct PAMArgsInfo
 {
     QString action;
+    // 通过PAM参数显式允许接入的PAM服务列表
+    QStringList allowedServices;
 };
 
 class PAMArgsParser

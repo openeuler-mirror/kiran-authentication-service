@@ -30,8 +30,18 @@ static const QSet<QString> supportedServiceName = {
     "polkit-1",
     "sudo"};
 
-// 通过PAM句柄获取生物认证是否支持该PAM服务
-bool pam_service_is_support(pam_handle_t *pamh)
+static QStringList buildArguments(int argc, const char **argv)
+{
+    QStringList arguments;
+    for (int i = 0; i < argc; ++i)
+    {
+        arguments.push_back(argv[i]);
+    }
+    return arguments;
+}
+
+// 通过PAM句柄获取生物认证是否支持该PAM服务，内置服务直接支持，其他服务需由PAM参数显式允许
+bool pam_service_is_support(pam_handle_t *pamh, const QStringList &arguments)
 {
     const char *value = nullptr;
     int res = pam_get_item(pamh, PAM_SERVICE, (const void **)&value);
@@ -41,13 +51,22 @@ bool pam_service_is_support(pam_handle_t *pamh)
         return false;
     }
 
-    return supportedServiceName.contains(value);
+    const QString serviceName(value);
+    if (supportedServiceName.contains(serviceName))
+    {
+        return true;
+    }
+
+    Kiran::PAMArgsParser argsParser;
+    const auto argsInfo = argsParser.parser(arguments);
+    return argsInfo.allowedServices.contains(serviceName);
 }
 
 extern "C" int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
                                    const char **argv)
 {
-    if (!pam_service_is_support(pamh))
+    const auto arguments = buildArguments(argc, argv);
+    if (!pam_service_is_support(pamh, arguments))
     {
         pam_syslog(pamh, LOG_DEBUG, PROGRAM_NAME " isn't support!, ignore");
         return PAM_IGNORE;
@@ -82,12 +101,6 @@ extern "C" int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc,
         app->installTranslator(&translator);
     }
 
-    QStringList arguments;
-    for (int i = 0; i < argc; ++i)
-    {
-        arguments.push_back(argv[i]);
-    }
-    
     pam_syslog(pamh,LOG_DEBUG,"arg:%s.",arguments.count()?arguments.first().toStdString().c_str():"null");
     
     auto controller = QSharedPointer<Kiran::AuthenticationController>::create(pamh, arguments);
@@ -108,9 +121,10 @@ extern "C" int pam_sm_setcred(pam_handle_t *pamh, int flags, int argc, const cha
 }
 
 /* Account Management API's */
-extern "C" int pam_sm_acct_mgmt(pam_handle_t *pamh, int flags, int, const char **)
+extern "C" int pam_sm_acct_mgmt(pam_handle_t *pamh, int flags, int argc, const char **argv)
 {
-    if (!pam_service_is_support(pamh))
+    const auto pamArguments = buildArguments(argc, argv);
+    if (!pam_service_is_support(pamh, pamArguments))
     {
         pam_syslog(pamh, LOG_DEBUG, PROGRAM_NAME " isn't support!, ignore");
         return PAM_IGNORE;

@@ -14,8 +14,15 @@
 
 #include "src/pam/pam-args-parser.h"
 
+#include <QSet>
+
 namespace Kiran
 {
+// 仅允许通过PAM参数临时扩展以下服务接入，其他服务名一律忽略
+static const QSet<QString> allowedExtraServiceName = {
+    "sshd",
+    "login"};
+
 PAMArgsParser::PAMArgsParser()
 {
 }
@@ -27,6 +34,32 @@ PAMArgsInfo PAMArgsParser::parser(const QStringList &arguments)
     {
         argsInfo.action = arguments.at(0);
     }
+
+    const QString allowServicesPrefix(KAP_ARG_ALLOW_SERVICES_PREFIX);
+    for (const auto &argument : arguments)
+    {
+        if (!argument.startsWith(allowServicesPrefix))
+        {
+            continue;
+        }
+
+        const auto serviceNames = argument.mid(allowServicesPrefix.size()).split(',');
+        for (const auto &serviceName : serviceNames)
+        {
+            const auto trimmedServiceName = serviceName.trimmed();
+            if (trimmedServiceName.isEmpty() ||
+                !allowedExtraServiceName.contains(trimmedServiceName))
+            {
+                continue;
+            }
+
+            if (!argsInfo.allowedServices.contains(trimmedServiceName))
+            {
+                argsInfo.allowedServices << trimmedServiceName;
+            }
+        }
+    }
+
     return argsInfo;
 }
 }  // namespace Kiran
